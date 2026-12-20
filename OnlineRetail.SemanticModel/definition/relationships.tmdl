@@ -1,0 +1,15 @@
+relationship sales-to-date
+	fromColumn: Sales.'Order Date'
+	toColumn: Date.Date
+
+relationship sales-to-product
+	fromColumn: Sales.'Stock Code'
+	toColumn: Product.'Stock Code'
+
+relationship sales-to-customer
+	fromColumn: Sales.'Customer ID'
+	toColumn: Customer.'Customer ID'
+
+relationship sales-to-country
+	fromColumn: Sales.'Source Country'
+	toColumn: Country.'Source Country'

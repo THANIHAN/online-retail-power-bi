@@ -1,0 +1,58 @@
+/// All measures in the model, grouped into folders.
+table 'Key Measures'
+
+	/// Sales minus returns, before VAT, postage and fees.
+	measure 'Net Revenue' = SUMX ( Sales, Sales[Quantity] * Sales[Unit Price] )
+		formatString: "£"#,0;-"£"#,0;"£"#,0
+		displayFolder: Revenue
+
+	/// Value of goods sold, before returns.
+	measure 'Gross Sales' = CALCULATE ( [Net Revenue], Sales[Line Type] = "Sale" )
+		formatString: "£"#,0;-"£"#,0;"£"#,0
+		displayFolder: Revenue
+
+	/// Number of sales invoices. Returns are not counted as orders.
+	measure 'Orders' = CALCULATE ( DISTINCTCOUNT ( Sales[Invoice No] ), Sales[Line Type] = "Sale" )
+		formatString: #,0
+		displayFolder: Revenue
+
+	/// Gross sales per order.
+	measure 'Average Order Value' = DIVIDE ( [Gross Sales], [Orders] )
+		formatString: "£"#,0;-"£"#,0;"£"#,0
+		displayFolder: Revenue
+
+	/// Items sold, before returns.
+	measure 'Units Sold' = CALCULATE ( SUM ( Sales[Quantity] ), Sales[Line Type] = "Sale" )
+		formatString: #,0
+		displayFolder: Revenue
+
+	/// Number of different stock codes with at least one sale.
+	measure 'Products Sold' = CALCULATE ( DISTINCTCOUNT ( Sales[Stock Code] ), Sales[Line Type] = "Sale" )
+		formatString: #,0
+		displayFolder: Revenue
+
+	/// Share of net revenue from outside the United Kingdom.
+	measure 'International Revenue %' =
+			DIVIDE (
+				CALCULATE (
+					[Net Revenue],
+					KEEPFILTERS ( Country[Market] IN { "Rest of Europe", "Rest of World" } )
+				),
+				[Net Revenue]
+			)
+		formatString: 0.0%
+		displayFolder: Revenue
+
+	column Placeholder
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: Placeholder
+
+	partition 'Key Measures' = m
+		mode: import
+		source =
+				// An empty table whose only job is to hold the measures.
+				#table(type table [Placeholder = text], {})
+
+	annotation PBI_ResultType = Table

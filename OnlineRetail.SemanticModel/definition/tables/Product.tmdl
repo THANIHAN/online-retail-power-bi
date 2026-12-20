@@ -1,0 +1,74 @@
+/// One row per stock code.
+table Product
+
+	column 'Stock Code'
+		dataType: string
+		isKey
+		summarizeBy: none
+		sourceColumn: Stock Code
+
+	/// The most recent description used for the stock code, because 624 codes were renamed over time.
+	column Product
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Product
+
+	/// Median price charged across all invoice lines.
+	column 'Typical Unit Price'
+		dataType: decimal
+		formatString: "£"#,0.00
+		summarizeBy: none
+		sourceColumn: Typical Unit Price
+
+	column 'Price Band'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Price Band
+		sortByColumn: 'Price Band Order'
+
+	column 'Price Band Order'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Price Band Order
+
+	partition Product = m
+		mode: import
+		source =
+				let
+					Source = #"Clean Transactions",
+					TidyName = (name as text) as text =>
+						let
+							SingleSpaced = Text.Combine(List.Select(Text.Split(name, " "), each _ <> ""), " ")
+						in
+							Text.Replace(Text.Proper(SingleSpaced), "'S", "'s"),
+					GroupedByCode = Table.Group(
+						Source,
+						{"StockCode"},
+						{
+							{"Product", each TidyName(Table.Max(_, "InvoiceDate")[Description]), type text},
+							{"Typical Unit Price", each List.Median([Price]), Currency.Type}
+						}
+					),
+					AddedBandOrder = Table.AddColumn(
+						GroupedByCode,
+						"Price Band Order",
+						each if [Typical Unit Price] < 1 then 1
+							else if [Typical Unit Price] < 2 then 2
+							else if [Typical Unit Price] < 5 then 3
+							else if [Typical Unit Price] < 10 then 4
+							else 5,
+						Int64.Type
+					),
+					AddedBand = Table.AddColumn(
+						AddedBandOrder,
+						"Price Band",
+						each {"Under £1", "£1 to £1.99", "£2 to £4.99", "£5 to £9.99", "£10 and over"}{[Price Band Order] - 1},
+						type text
+					),
+					RenamedColumns = Table.RenameColumns(AddedBand, {{"StockCode", "Stock Code"}})
+				in
+					RenamedColumns
+
+	annotation PBI_ResultType = Table

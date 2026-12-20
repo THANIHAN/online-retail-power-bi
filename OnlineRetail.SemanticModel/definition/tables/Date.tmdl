@@ -1,0 +1,70 @@
+/// Calendar covering every day of 2009 to 2011. Marked as the model's date table.
+table Date
+	dataCategory: Time
+
+	column Date
+		dataType: dateTime
+		isKey
+		formatString: dd mmm yyyy
+		summarizeBy: none
+		sourceColumn: Date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Year
+		dataType: int64
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Year
+
+	column Quarter
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Quarter
+
+	column 'Month Number'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Month Number
+
+	column Month
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Month
+		sortByColumn: 'Month Number'
+
+	/// First day of the month. Use this for a continuous monthly axis.
+	column 'Month Start'
+		dataType: dateTime
+		formatString: mmm yyyy
+		summarizeBy: none
+		sourceColumn: Month Start
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	/// TRUE up to the last day with sales (9 December 2011). Keeps year-over-year comparisons like for like.
+	column 'Date With Sales' = 'Date'[Date] <= MAX ( Sales[Order Date] )
+		dataType: boolean
+		isHidden
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		summarizeBy: none
+
+	partition Date = m
+		mode: import
+		source =
+				let
+					StartDate = #date(2009, 1, 1),
+					EndDate = #date(2011, 12, 31),
+					Dates = List.Dates(StartDate, Duration.Days(EndDate - StartDate) + 1, #duration(1, 0, 0, 0)),
+					ToTable = Table.FromList(Dates, Splitter.SplitByNothing(), type table [Date = date]),
+					AddedYear = Table.AddColumn(ToTable, "Year", each Date.Year([Date]), Int64.Type),
+					AddedQuarter = Table.AddColumn(AddedYear, "Quarter", each "Q" & Text.From(Date.QuarterOfYear([Date])), type text),
+					AddedMonthNumber = Table.AddColumn(AddedQuarter, "Month Number", each Date.Month([Date]), Int64.Type),
+					AddedMonth = Table.AddColumn(AddedMonthNumber, "Month", each Date.ToText([Date], "MMM", "en-GB"), type text),
+					AddedMonthStart = Table.AddColumn(AddedMonth, "Month Start", each Date.StartOfMonth([Date]), type date)
+				in
+					AddedMonthStart
+
+	annotation PBI_ResultType = Table

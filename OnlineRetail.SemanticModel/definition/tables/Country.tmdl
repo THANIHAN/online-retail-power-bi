@@ -1,0 +1,61 @@
+/// Delivery countries, with tidy names and a market grouping.
+table Country
+
+	/// Country name exactly as it appears in the source file.
+	column 'Source Country'
+		dataType: string
+		isHidden
+		isKey
+		summarizeBy: none
+		sourceColumn: Source Country
+
+	column Country
+		dataType: string
+		dataCategory: Country
+		summarizeBy: none
+		sourceColumn: Country
+
+	/// United Kingdom, Rest of Europe, Rest of World or Unspecified.
+	column Market
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Market
+
+	partition Country = m
+		mode: import
+		source =
+				let
+					Source = Table.Distinct(Table.SelectColumns(#"Clean Transactions", {"Country"})),
+					RenamedKey = Table.RenameColumns(Source, {{"Country", "Source Country"}}),
+					TidyNames = [
+						EIRE = "Ireland",
+						RSA = "South Africa",
+						USA = "United States",
+						Korea = "South Korea",
+						Unspecified = "Not specified"
+					],
+					RestOfEurope = {
+						"Austria", "Belgium", "Channel Islands", "Cyprus", "Czech Republic", "Denmark", "EIRE",
+						"European Community", "Finland", "France", "Germany", "Greece", "Iceland", "Italy",
+						"Lithuania", "Malta", "Netherlands", "Norway", "Poland", "Portugal", "Spain", "Sweden",
+						"Switzerland"
+					},
+					AddedCountry = Table.AddColumn(
+						RenamedKey,
+						"Country",
+						each Record.FieldOrDefault(TidyNames, [Source Country], [Source Country]),
+						type text
+					),
+					AddedMarket = Table.AddColumn(
+						AddedCountry,
+						"Market",
+						each if [Source Country] = "United Kingdom" then "United Kingdom"
+							else if List.Contains(RestOfEurope, [Source Country]) then "Rest of Europe"
+							else if [Source Country] = "Unspecified" then "Not specified"
+							else "Rest of World",
+						type text
+					)
+				in
+					AddedMarket
+
+	annotation PBI_ResultType = Table

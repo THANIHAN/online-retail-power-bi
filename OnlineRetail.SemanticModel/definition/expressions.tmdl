@@ -1,0 +1,53 @@
+/// Where the Parquet file lives, ending in a slash. Either a local folder or the raw GitHub URL of the /data folder.
+expression DataFolder = "https://raw.githubusercontent.com/THANIHAN/online-retail-power-bi/main/data/" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+
+	annotation PBI_ResultType = Text
+
+/// The source file exactly as published by UCI (1,067,371 rows). Not loaded to the model.
+expression 'Raw Transactions' =
+		let
+			FilePath = DataFolder & "online_retail_ii_raw.parquet",
+			File = if Text.StartsWith(DataFolder, "http") then Binary.Buffer(Web.Contents(FilePath)) else File.Contents(FilePath),
+			Source = Parquet.Document(File)
+		in
+			Source
+
+	annotation PBI_ResultType = Table
+
+/// Every cleaning rule, in order, with the number of rows it removes. Not loaded to the model.
+expression 'Clean Transactions' =
+		let
+			Source = #"Raw Transactions",
+
+			// 1. The two source sheets both contain 1-9 December 2010. Drop the first copy. (-22,523 rows)
+			RemovedOverlap = Table.SelectRows(
+				Source,
+				each not ([SourceSheet] = "Year 2009-2010" and [InvoiceDate] >= #datetime(2010, 12, 1, 0, 0, 0))
+			),
+
+			// 2. The same product appears as both 85123a and 85123A.
+			StandardisedCodes = Table.TransformColumns(
+				RemovedOverlap,
+				{{"StockCode", each Text.Upper(Text.Trim(_)), type text}}
+			),
+
+			// 3. Keep products only. Real products start with five digits or DCGS. Everything else is
+			//    postage, bank charges, marketplace fees, gift vouchers, samples or test rows. (-5,835 rows)
+			IsProduct = (code as text) as logical =>
+				Text.StartsWith(code, "DCGS")
+				or Text.Length(Text.Select(Text.Start(code, 5), {"0".."9"})) = 5,
+			ProductLines = Table.SelectRows(StandardisedCodes, each IsProduct([StockCode])),
+
+			// 4. Zero-price lines are stock adjustments, not sales. (-5,971 rows)
+			PricedLines = Table.SelectRows(ProductLines, each [Price] > 0),
+
+			// 5. Three orders were typed in wrongly and cancelled within minutes. (-5 rows)
+			//    581483 / C581484: 80,995 units, reversed after 12 minutes
+			//    541431 / C541433: 74,215 units, reversed after 16 minutes
+			//    556444: GBP 38,970, reversed under the non-product code M, which rule 3 already removed
+			KeyingErrors = {"581483", "C581484", "541431", "C541433", "556444"},
+			RemovedKeyingErrors = Table.SelectRows(PricedLines, each not List.Contains(KeyingErrors, [Invoice]))
+		in
+			RemovedKeyingErrors
+
+	annotation PBI_ResultType = Table

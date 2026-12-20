@@ -1,0 +1,80 @@
+/// One row per customer account, plus a -1 row for sales with no customer recorded.
+table Customer
+
+	column 'Customer ID'
+		dataType: int64
+		isKey
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Customer ID
+
+	/// Date of the first purchase in the data. Customers from before December 2009 look new in the first months.
+	column 'First Order Date' =
+			IF (
+				Customer[Customer ID] <> -1,
+				CALCULATE ( MIN ( Sales[Order Date] ), Sales[Line Type] = "Sale" )
+			)
+		dataType: dateTime
+		formatString: dd mmm yyyy
+		summarizeBy: none
+
+	/// The quarter a customer first ordered, used as the cohort in the retention matrix.
+	column 'First Order Quarter' =
+			VAR FirstOrder = Customer[First Order Date]
+			RETURN
+				IF ( NOT ISBLANK ( FirstOrder ), YEAR ( FirstOrder ) & " Q" & QUARTER ( FirstOrder ) )
+		dataType: string
+		summarizeBy: none
+
+	/// Number of orders placed over the whole period.
+	column 'Orders Placed' = IF ( Customer[Customer ID] <> -1, [Orders] )
+		dataType: int64
+		formatString: #,0
+		summarizeBy: none
+
+	/// Customers grouped by how many orders they placed. "Returns only" means no purchase inside the data period.
+	column 'Order Frequency' =
+			SWITCH (
+				TRUE (),
+				Customer[Customer ID] = -1, "Not recorded",
+				ISBLANK ( Customer[Orders Placed] ), "Returns only",
+				Customer[Orders Placed] = 1, "1 order",
+				Customer[Orders Placed] = 2, "2 orders",
+				Customer[Orders Placed] <= 5, "3 to 5",
+				Customer[Orders Placed] <= 10, "6 to 10",
+				"11 or more"
+			)
+		dataType: string
+		summarizeBy: none
+		sortByColumn: 'Order Frequency Order'
+
+	column 'Order Frequency Order' =
+			SWITCH (
+				TRUE (),
+				Customer[Customer ID] = -1, 7,
+				ISBLANK ( Customer[Orders Placed] ), 6,
+				Customer[Orders Placed] = 1, 1,
+				Customer[Orders Placed] = 2, 2,
+				Customer[Orders Placed] <= 5, 3,
+				Customer[Orders Placed] <= 10, 4,
+				5
+			)
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+
+	partition Customer = m
+		mode: import
+		source =
+				let
+					Source = #"Clean Transactions",
+					CustomerColumn = Table.SelectColumns(Source, {"CustomerID"}),
+					FilledUnknown = Table.ReplaceValue(CustomerColumn, null, -1, Replacer.ReplaceValue, {"CustomerID"}),
+					ChangedType = Table.TransformColumnTypes(FilledUnknown, {{"CustomerID", Int64.Type}}),
+					UniqueCustomers = Table.Distinct(ChangedType),
+					RenamedColumns = Table.RenameColumns(UniqueCustomers, {{"CustomerID", "Customer ID"}})
+				in
+					RenamedColumns
+
+	annotation PBI_ResultType = Table

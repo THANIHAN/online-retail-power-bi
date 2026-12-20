@@ -1,0 +1,114 @@
+/// One row per product line on an invoice. Returns are kept as negative quantities.
+table Sales
+
+	/// Invoice number. Invoices that start with C are returns or cancellations.
+	column 'Invoice No'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Invoice No
+
+	column 'Order Date'
+		dataType: dateTime
+		isHidden
+		formatString: dd mmm yyyy
+		summarizeBy: none
+		sourceColumn: Order Date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column 'Stock Code'
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: Stock Code
+
+	/// -1 means the source did not record a customer.
+	column 'Customer ID'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Customer ID
+
+	column 'Source Country'
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: Source Country
+
+	/// Sale or Return.
+	column 'Line Type'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Line Type
+
+	column Quantity
+		dataType: int64
+		isHidden
+		formatString: #,0
+		summarizeBy: none
+		sourceColumn: Quantity
+
+	column 'Unit Price'
+		dataType: decimal
+		isHidden
+		formatString: "£"#,0.00
+		summarizeBy: none
+		sourceColumn: Unit Price
+
+	/// New = ordered in the same month as the customer's first order. Returning = any later month.
+	column 'Customer Status' =
+			VAR FirstOrder = RELATED ( Customer[First Order Date] )
+			RETURN
+				SWITCH (
+					TRUE (),
+					Sales[Customer ID] = -1, "Not recorded",
+					EOMONTH ( Sales[Order Date], 0 ) = EOMONTH ( FirstOrder, 0 ), "New",
+					"Returning"
+				)
+		dataType: string
+		summarizeBy: none
+
+	/// Calendar quarters between the customer's first order and this order. 0 = the quarter they joined.
+	column 'Quarters Since First Order' =
+			VAR FirstOrder = RELATED ( Customer[First Order Date] )
+			RETURN
+				IF (
+					NOT ISBLANK ( FirstOrder ) && Sales[Order Date] >= FirstOrder,
+					DATEDIFF ( FirstOrder, Sales[Order Date], QUARTER )
+				)
+		dataType: int64
+		formatString: 0
+		summarizeBy: none
+
+	partition Sales = m
+		mode: import
+		source =
+				let
+					Source = #"Clean Transactions",
+					AddedLineType = Table.AddColumn(Source, "Line Type", each if [Quantity] < 0 then "Return" else "Sale", type text),
+					// A fixed -1 member keeps unrecorded customers in the revenue totals without a blank row in the model.
+					FilledCustomer = Table.ReplaceValue(AddedLineType, null, -1, Replacer.ReplaceValue, {"CustomerID"}),
+					SelectedColumns = Table.SelectColumns(
+						FilledCustomer,
+						{"Invoice", "InvoiceDate", "StockCode", "CustomerID", "Country", "Line Type", "Quantity", "Price"}
+					),
+					RenamedColumns = Table.RenameColumns(
+						SelectedColumns,
+						{
+							{"Invoice", "Invoice No"},
+							{"InvoiceDate", "Order Date"},
+							{"StockCode", "Stock Code"},
+							{"CustomerID", "Customer ID"},
+							{"Country", "Source Country"},
+							{"Price", "Unit Price"}
+						}
+					),
+					ChangedTypes = Table.TransformColumnTypes(
+						RenamedColumns,
+						{{"Order Date", type date}, {"Customer ID", Int64.Type}, {"Quantity", Int64.Type}, {"Unit Price", Currency.Type}}
+					)
+				in
+					ChangedTypes
+
+	annotation PBI_ResultType = Table
