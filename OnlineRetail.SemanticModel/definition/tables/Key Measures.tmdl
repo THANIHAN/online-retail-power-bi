@@ -91,6 +91,85 @@ table 'Key Measures'
 			)
 		displayFolder: Year over year
 
+	/// Identified customers with at least one order.
+	measure 'Active Customers' =
+			CALCULATE (
+				DISTINCTCOUNT ( Sales[Customer ID] ),
+				Sales[Line Type] = "Sale",
+				KEEPFILTERS ( Sales[Customer ID] <> -1 )
+			)
+		formatString: #,0
+		displayFolder: Customers
+
+	/// Identified customers with two or more orders in the selected period.
+	measure 'Repeat Customers' =
+			COUNTROWS (
+				FILTER (
+					VALUES ( Customer[Customer ID] ),
+					Customer[Customer ID] <> -1 && [Orders] >= 2
+				)
+			)
+		formatString: #,0
+		displayFolder: Customers
+
+	/// Share of active customers who ordered at least twice in the selected period.
+	measure 'Repeat Customer %' = DIVIDE ( [Repeat Customers], [Active Customers] )
+		formatString: 0.0%
+		displayFolder: Customers
+
+	/// Net revenue from sales where the customer was recorded.
+	measure 'Identified Revenue' = CALCULATE ( [Net Revenue], KEEPFILTERS ( Sales[Customer ID] <> -1 ) )
+		formatString: "£"#,0;-"£"#,0;"£"#,0
+		displayFolder: Customers
+
+	/// Share of net revenue that can be linked to a customer. Customer metrics only describe this part of the business.
+	measure 'Identified Revenue %' = DIVIDE ( [Identified Revenue], [Net Revenue] )
+		formatString: 0.0%
+		displayFolder: Customers
+
+	/// Identified net revenue per active customer.
+	measure 'Revenue per Customer' = DIVIDE ( [Identified Revenue], [Active Customers] )
+		formatString: "£"#,0;-"£"#,0;"£"#,0
+		displayFolder: Customers
+
+	/// Share of identified revenue that comes from the highest-spending 10% of customers.
+	measure 'Top 10% Customer Share' =
+			VAR CustomerRevenue =
+				FILTER (
+					ADDCOLUMNS ( VALUES ( Customer[Customer ID] ), "@Revenue", [Net Revenue] ),
+					Customer[Customer ID] <> -1 && [@Revenue] > 0
+				)
+			VAR TopCustomerCount =
+				ROUNDUP ( COUNTROWS ( CustomerRevenue ) * 0.1, 0 )
+			VAR TopCustomers =
+				TOPN ( TopCustomerCount, CustomerRevenue, [@Revenue], DESC )
+			RETURN
+				DIVIDE ( SUMX ( TopCustomers, [@Revenue] ), SUMX ( CustomerRevenue, [@Revenue] ) )
+		formatString: 0.0%
+		displayFolder: Customers
+
+	/// Active customers as a share of all selected customers.
+	measure 'Share of Customers' = DIVIDE ( [Active Customers], CALCULATE ( [Active Customers], ALLSELECTED ( Customer ) ) )
+		formatString: 0%
+		displayFolder: Customers
+
+	/// Identified revenue as a share of all selected customers.
+	measure 'Share of Revenue' = DIVIDE ( [Identified Revenue], CALCULATE ( [Identified Revenue], ALLSELECTED ( Customer ) ) )
+		formatString: 0%
+		displayFolder: Customers
+
+	/// Share of a joining cohort that ordered again in a given quarter after their first.
+	measure 'Cohort Retention %' =
+			VAR CohortSize =
+				CALCULATE (
+					[Active Customers],
+					REMOVEFILTERS ( Sales[Quarters Since First Order] )
+				)
+			RETURN
+				DIVIDE ( [Active Customers], CohortSize )
+		formatString: 0%
+		displayFolder: Customers
+
 	column Placeholder
 		dataType: string
 		isHidden
