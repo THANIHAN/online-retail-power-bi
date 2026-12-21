@@ -43,6 +43,54 @@ table 'Key Measures'
 		formatString: 0.0%
 		displayFolder: Revenue
 
+	/// Value of goods returned or cancelled, shown as a positive number.
+	measure 'Returns Value' = - CALCULATE ( [Net Revenue], Sales[Line Type] = "Return" )
+		formatString: "£"#,0;-"£"#,0;"£"#,0
+		displayFolder: Returns
+
+	/// Returns as a share of gross sales.
+	measure 'Return Rate %' = DIVIDE ( [Returns Value], [Gross Sales] )
+		formatString: 0.0%
+		displayFolder: Returns
+
+	/// Net revenue for the same days one year earlier. Stops at the last day with sales, so 2011 to 9 December is compared with 2010 to 9 December. Blank when the earlier period is not fully covered by the data.
+	measure 'Net Revenue PY' =
+			VAR PriorDates =
+				CALCULATETABLE (
+					SAMEPERIODLASTYEAR ( 'Date'[Date] ),
+					'Date'[Date With Sales] = TRUE ()
+				)
+			VAR FirstSaleDate =
+				CALCULATE ( MIN ( Sales[Order Date] ), REMOVEFILTERS () )
+			VAR PriorPeriodIsComplete =
+				MINX ( PriorDates, 'Date'[Date] ) >= FirstSaleDate
+			RETURN
+				IF ( PriorPeriodIsComplete, CALCULATE ( [Net Revenue], PriorDates ) )
+		formatString: "£"#,0;-"£"#,0;"£"#,0
+		displayFolder: Year over year
+
+	/// Change in net revenue against the same days one year earlier.
+	measure 'Net Revenue YoY' =
+			VAR PriorYear = [Net Revenue PY]
+			RETURN
+				IF ( NOT ISBLANK ( PriorYear ), [Net Revenue] - PriorYear )
+		formatString: +"£"#,0;-"£"#,0;"£"#,0
+		displayFolder: Year over year
+
+	/// Percentage change in net revenue against the same days one year earlier.
+	measure 'Net Revenue YoY %' = DIVIDE ( [Net Revenue YoY], [Net Revenue PY] )
+		formatString: +0.0%;-0.0%;0.0%
+		displayFolder: Year over year
+
+	/// Text version of Net Revenue YoY % for the headline card. Says so when there is no full earlier period to compare with.
+	measure 'Net Revenue YoY Label' =
+			IF (
+				ISBLANK ( [Net Revenue YoY %] ),
+				"No earlier data",
+				FORMAT ( [Net Revenue YoY %], "+0.0%;-0.0%;0.0%" )
+			)
+		displayFolder: Year over year
+
 	column Placeholder
 		dataType: string
 		isHidden
